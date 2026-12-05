@@ -59,6 +59,9 @@
     .zoneField label{display:block;font-size:11px;color:#65788a;margin-bottom:4px}
     .zoneField select,.zoneField input{width:100%;min-width:0;padding:9px;border:1px solid #cbd7e2;border-radius:8px;background:#fff;color:#10253a;font:inherit;font-size:13px}
     .zoneDelete{border:1px solid #e3caca;background:#fff7f7;color:#9b3030;border-radius:8px;padding:9px 10px;font-weight:700;cursor:pointer}
+    .zoneMeasure{border:1px solid #b8d3e8;background:#eef7ff;color:#174e78;border-radius:8px;padding:9px 10px;font-weight:700;cursor:pointer}
+    .zoneMeasure.active{background:#174e78;color:#fff}
+    .zoneMeasureHint{font-size:11px;color:#527088;margin-top:5px;grid-column:1/-1}
     .zoneTotals{margin-top:10px;padding:10px;border-radius:9px;background:#f1f6fa;font-size:12px;color:#40586b;line-height:1.6}
 
     .hidden{display:none}
@@ -179,10 +182,12 @@
       <div class="muted">Enregistre séparément chaque partie du bâtiment : toiture, façade ou brisis. Les matériaux et surfaces sont indépendants. La photo aérienne ne permet pas toujours d'identifier une façade : ne valide que ce que tu as observé ou mesuré.</div>
       <div class="workActions">
         <button class="miniBtn" type="button" onclick="addSurfaceZone()">+ Ajouter une zone</button>
+        <button class="miniBtn hidden" id="zoneMeasureFinish" type="button" onclick="finishZoneMapMeasure()">Terminer la zone</button>
+        <button class="miniBtn hidden" id="zoneMeasureCancel" type="button" onclick="cancelZoneMapMeasure()">Annuler le tracé</button>
       </div>
       <div id="surfaceZones" class="zoneList"></div>
       <div id="surfaceZoneTotals" class="zoneTotals">Aucune zone renseignée.</div>
-      <div class="hint">Pour une zone Toiture sans surface saisie, RoofScan propose une estimation à partir de l'emprise IGN et de la pente moyenne renseignée. Cette estimation ne remplace pas le métrage de chaque pan. Les façades / brisis nécessitent encore une mesure de hauteur et de longueur : aucune surface n'est inventée.</div>
+      <div class="hint">Pour mesurer chaque pan, appuie sur « Tracer sur carte », marque ses angles sur la vue aérienne puis termine le tracé. RoofScan calcule la projection et applique la pente moyenne renseignée. Attention : une pente moyenne ne remplace pas la pente réelle de chaque pan. Une façade / un brisis vertical ne peut pas être mesuré correctement sur une vue aérienne ; il faut sa longueur et sa hauteur ou une vue de façade.</div>
     </div>
 
     <div class="workBox">
@@ -1855,6 +1860,11 @@ function resetManualMeasure(){
 }
 
 function handleManualMapClick(e){
+  if(zoneDrawingIndex!==null&&currentBuilding){
+    zoneDrawingPoints.push({lat:e.latlng.lat,lng:e.latlng.lng});
+    refreshZoneMapDraft();
+    return;
+  }
   if(!measurementMode||!currentBuilding)return;
 
   manualPoints.push({lat:e.latlng.lat,lng:e.latlng.lng});
@@ -2038,6 +2048,75 @@ function surfaceZoneAreaValue(row){
   return {area:null,source:'Surface à déterminer'};
 }
 
+let zoneDrawingIndex=null;
+let zoneDrawingPoints=[];
+
+function zoneProjectedArea(points){
+  return polygonAreaMeters(points);
+}
+
+function startZoneMapMeasure(index){
+  if(!currentBuilding)return;
+  const rows=readSurfaceZones();
+  if(!rows[index])return;
+  if(rows[index].surface!=='roof'){
+    msg('La mesure sur carte aérienne ne peut pas calculer une surface verticale de façade / brisis. Cette zone nécessite une mesure de longueur et de hauteur.');
+    return;
+  }
+  zoneDrawingIndex=index;
+  zoneDrawingPoints=[];
+  measurementLayer.clearLayers();
+  msg('Trace le contour de ce pan de toiture sur la carte : touche au moins 3 angles, puis appuie sur Terminer la zone.');
+  document.getElementById('zoneMeasureFinish').classList.remove('hidden');
+  document.getElementById('zoneMeasureCancel').classList.remove('hidden');
+}
+
+function refreshZoneMapDraft(){
+  measurementLayer.clearLayers();
+  zoneDrawingPoints.forEach((p,i)=>{
+    L.circleMarker([p.lat,p.lng],{radius:5,color:'#087e8b',weight:2,fillColor:'#fff',fillOpacity:1})
+      .bindTooltip(String(i+1)).addTo(measurementLayer);
+  });
+  if(zoneDrawingPoints.length>=2){
+    L.polyline(zoneDrawingPoints.map(p=>[p.lat,p.lng]),{color:'#087e8b',weight:3,dashArray:'6,5'}).addTo(measurementLayer);
+  }
+  if(zoneDrawingPoints.length>=3){
+    const a=zoneProjectedArea(zoneDrawingPoints);
+    msg(zoneDrawingPoints.length+' points — projection horizontale : '+a.toLocaleString('fr-FR',{maximumFractionDigits:1})+' m²');
+  }
+}
+
+function finishZoneMapMeasure(){
+  if(zoneDrawingIndex===null||zoneDrawingPoints.length<3){
+    msg('Ajoute au moins 3 points sur la carte.');
+    return;
+  }
+  const projected=zoneProjectedArea(zoneDrawingPoints);
+  if(!Number.isFinite(projected)||projected<=0){msg('Contour invalide.');return;}
+  const rows=readSurfaceZones();
+  const row=rows[zoneDrawingIndex];
+  if(!row)return;
+  const deg=parseFloat(String(document.getElementById('roofPitchDeg').value).replace(',','.'));
+  const corrected=Number.isFinite(deg)&&deg>=0&&deg<80?projected/Math.cos(deg*Math.PI/180):null;
+  row.area=corrected?String(Math.round(corrected*10)/10):String(Math.round(projected*10)/10);
+  row.mapMeasurement={points:zoneDrawingPoints.map(p=>({lat:p.lat,lng:p.lng})),projectedArea:projected,pitchDeg:Number.isFinite(deg)?deg:null,method:corrected?'projection corrigée par pente moyenne':'projection horizontale sans correction de pente'};
+  saveSurfaceZones(rows);
+  zoneDrawingIndex=null;zoneDrawingPoints=[];
+  document.getElementById('zoneMeasureFinish').classList.add('hidden');
+  document.getElementById('zoneMeasureCancel').classList.add('hidden');
+  renderSurfaceZones();
+  measurementLayer.clearLayers();
+  msg('Surface du pan calculée et enregistrée. Vérifie la pente moyenne utilisée.');
+}
+
+function cancelZoneMapMeasure(){
+  zoneDrawingIndex=null;zoneDrawingPoints=[];
+  document.getElementById('zoneMeasureFinish').classList.add('hidden');
+  document.getElementById('zoneMeasureCancel').classList.add('hidden');
+  measurementLayer.clearLayers();
+  msg('Traçage de zone annulé.');
+}
+
 function renderSurfaceZoneTotals(rows){
   const out=document.getElementById('surfaceZoneTotals');
   if(!out)return;
@@ -2105,6 +2184,10 @@ function renderSurfaceZones(){
       area.setAttribute('aria-label','Estimation automatique de surface toiture en mètres carrés');
     }
 
+    const measure=document.createElement('button');
+    measure.type='button';measure.className='zoneMeasure';measure.textContent=row.mapMeasurement?'Modifier le tracé':'Tracer sur carte';
+    measure.addEventListener('click',()=>startZoneMapMeasure(index));
+
     const remove=document.createElement('button');
     remove.type='button';remove.className='zoneDelete';remove.textContent='Supprimer';
     remove.addEventListener('click',()=>removeSurfaceZone(index));
@@ -2118,6 +2201,7 @@ function renderSurfaceZones(){
       makeField('Type de surface',surface),
       makeField('Matériau',material),
       makeField('Surface (m²)',area),
+      measure,
       remove
     );
     host.append(wrap);
