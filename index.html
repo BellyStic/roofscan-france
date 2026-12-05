@@ -54,6 +54,13 @@
     .checkItem input{width:auto}
     .workActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
     .saveState{font-size:12px;color:#527088;align-self:center}
+    .zoneList{display:grid;gap:9px;margin-top:12px}
+    .zoneRow{display:grid;grid-template-columns:1.15fr 1.15fr .8fr auto;gap:7px;align-items:end;padding:10px;border:1px solid #dce5ed;border-radius:11px;background:#fff}
+    .zoneField label{display:block;font-size:11px;color:#65788a;margin-bottom:4px}
+    .zoneField select,.zoneField input{width:100%;min-width:0;padding:9px;border:1px solid #cbd7e2;border-radius:8px;background:#fff;color:#10253a;font:inherit;font-size:13px}
+    .zoneDelete{border:1px solid #e3caca;background:#fff7f7;color:#9b3030;border-radius:8px;padding:9px 10px;font-weight:700;cursor:pointer}
+    .zoneTotals{margin-top:10px;padding:10px;border-radius:9px;background:#f1f6fa;font-size:12px;color:#40586b;line-height:1.6}
+
     .hidden{display:none}
     footer{padding:18px 14px 28px;color:#6b7d8d;font-size:11px;text-align:center}
     @media(max-width:700px){
@@ -69,7 +76,7 @@
 <body>
 <header>
   <div class="brand">🏠 RoofScan France</div>
-  <small>Analyse d’un bâtiment par adresse · v17</small>
+  <small>Analyse d’un bâtiment par adresse · v18</small>
 </header>
 
 <main class="wrap">
@@ -167,6 +174,17 @@
       </div>
     </div>
 
+    <div class="workBox" id="surfaceZonesBox">
+      <h3>Surfaces par zone et par matériau</h3>
+      <div class="muted">Enregistre séparément chaque partie du bâtiment : toiture, façade ou brisis. Les matériaux et surfaces sont indépendants. La photo aérienne ne permet pas toujours d'identifier une façade : ne valide que ce que tu as observé ou mesuré.</div>
+      <div class="workActions">
+        <button class="miniBtn" type="button" onclick="addSurfaceZone()">+ Ajouter une zone</button>
+      </div>
+      <div id="surfaceZones" class="zoneList"></div>
+      <div id="surfaceZoneTotals" class="zoneTotals">Aucune zone renseignée.</div>
+      <div class="hint">Les surfaces saisies ici sont des surfaces de chantier par zone. Elles ne sont pas déduites automatiquement de l'emprise au sol IGN.</div>
+    </div>
+
     <div class="workBox">
       <h3>Préparation chantier</h3>
       <div class="muted">Les informations saisies ici sont enregistrées pour ce bâtiment.</div>
@@ -231,7 +249,7 @@
 </main>
 
 <footer>
-  Données bâtiment : IGN BD TOPO® + LiDAR HD. Adresse : BAN / Géoplateforme. Vue aérienne : IGN. RoofScan détecte automatiquement le type de toiture en croisant LiDAR HD et analyse de l’orthophoto ; la correction manuelle reste disponible en secours.
+  Données bâtiment : IGN BD TOPO® + LiDAR HD. Adresse : BAN / Géoplateforme. Vue aérienne : IGN. RoofScan croise les données IGN et l’orthophoto pour assister l’analyse ; les matériaux et surfaces de chaque zone doivent être confirmés lorsque les images ne suffisent pas.
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -1976,6 +1994,128 @@ function loadSiteData(){
   }
 }
 
+function surfaceZonesKey(){
+  return currentBuilding?'roofscan-surface-zones-v1-'+currentBuilding.id:null;
+}
+
+function readSurfaceZones(){
+  if(!currentBuilding)return [];
+  try{
+    const raw=localStorage.getItem(surfaceZonesKey());
+    const rows=raw?JSON.parse(raw):[];
+    return Array.isArray(rows)?rows:[];
+  }catch(e){return [];}
+}
+
+function saveSurfaceZones(rows){
+  if(!currentBuilding)return;
+  try{
+    localStorage.setItem(surfaceZonesKey(),JSON.stringify(rows));
+  }catch(e){
+    msg('Impossible d’enregistrer les zones sur cet appareil.');
+  }
+  renderSurfaceZoneTotals(rows);
+}
+
+function renderSurfaceZoneTotals(rows){
+  const out=document.getElementById('surfaceZoneTotals');
+  if(!out)return;
+  if(!rows.length){
+    out.textContent='Aucune zone renseignée.';
+    return;
+  }
+  const totals={};
+  rows.forEach(row=>{
+    const area=Number(row.area);
+    if(!Number.isFinite(area)||area<=0)return;
+    const key=(row.surface||'Autre')+' — '+(row.material||'Non déterminé');
+    totals[key]=(totals[key]||0)+area;
+  });
+  const entries=Object.entries(totals);
+  out.textContent=entries.length
+    ?'Totaux saisis : '+entries.map(([k,v])=>k+' : '+v.toLocaleString('fr-FR',{maximumFractionDigits:2})+' m²').join(' · ')
+    :'Zones créées, surfaces à renseigner.';
+}
+
+function renderSurfaceZones(){
+  const host=document.getElementById('surfaceZones');
+  if(!host)return;
+  host.replaceChildren();
+  const rows=readSurfaceZones();
+  rows.forEach((row,index)=>{
+    const wrap=document.createElement('div');
+    wrap.className='zoneRow';
+
+    const makeField=(label,control)=>{
+      const box=document.createElement('div');
+      box.className='zoneField';
+      const lab=document.createElement('label');
+      lab.textContent=label;
+      box.append(lab,control);
+      return box;
+    };
+
+    const surface=document.createElement('select');
+    [['roof','Toiture'],['facade','Façade / brisis'],['other','Autre surface']].forEach(([value,label])=>{
+      const option=document.createElement('option');
+      option.value=value;option.textContent=label;surface.append(option);
+    });
+    surface.value=row.surface||'roof';
+
+    const material=document.createElement('select');
+    ['À déterminer','Zinc','Tuiles','Ardoises','Béton','Pierre','Enduit','Bardage','Autre'].forEach(label=>{
+      const option=document.createElement('option');
+      option.value=label;option.textContent=label;material.append(option);
+    });
+    material.value=row.material||'À déterminer';
+
+    const area=document.createElement('input');
+    area.type='number';area.min='0';area.step='0.01';area.inputMode='decimal';
+    area.placeholder='m²';area.value=row.area??'';
+
+    const remove=document.createElement('button');
+    remove.type='button';remove.className='zoneDelete';remove.textContent='Supprimer';
+    remove.addEventListener('click',()=>removeSurfaceZone(index));
+
+    [surface,material,area].forEach((control,fieldIndex)=>{
+      control.addEventListener('change',()=>updateSurfaceZone(index,fieldIndex,control.value));
+      if(fieldIndex===2)control.addEventListener('input',()=>updateSurfaceZone(index,fieldIndex,control.value));
+    });
+
+    wrap.append(
+      makeField('Type de surface',surface),
+      makeField('Matériau',material),
+      makeField('Surface (m²)',area),
+      remove
+    );
+    host.append(wrap);
+  });
+  renderSurfaceZoneTotals(rows);
+}
+
+function updateSurfaceZone(index,fieldIndex,value){
+  const rows=readSurfaceZones();
+  if(!rows[index])return;
+  if(fieldIndex===0)rows[index].surface=value;
+  if(fieldIndex===1)rows[index].material=value;
+  if(fieldIndex===2)rows[index].area=value;
+  saveSurfaceZones(rows);
+}
+
+function addSurfaceZone(){
+  const rows=readSurfaceZones();
+  rows.push({surface:'roof',material:'À déterminer',area:''});
+  saveSurfaceZones(rows);
+  renderSurfaceZones();
+}
+
+function removeSurfaceZone(index){
+  const rows=readSurfaceZones();
+  rows.splice(index,1);
+  saveSurfaceZones(rows);
+  renderSurfaceZones();
+}
+
 function currentMaterialForReport(){
   const override=storedMaterialOverride();
   if(override?.value)return{
@@ -2102,6 +2242,11 @@ function generateRoofReport(){
     ?'Correction manuelle'
     :(combineRoofTypeResults()?.source||'Non déterminée'));
   line('Éléments présents :',elements.length?elements.join(', '):'Aucun élément renseigné');
+  const surfaceZones=readSurfaceZones();
+  line('Zones et matériaux :',surfaceZones.length
+    ?surfaceZones.map((z,i)=>(i+1)+'. '+(z.surface==='facade'?'Façade / brisis':z.surface==='roof'?'Toiture':'Autre surface')+' — '+(z.material||'À déterminer')+' — '+(Number(z.area)>0?Number(z.area).toLocaleString('fr-FR')+' m²':'surface non renseignée')).join(' ; ')
+    :'Aucune zone détaillée');
+
 
   y+=3;
   doc.setFont('helvetica','bold');
@@ -2368,6 +2513,7 @@ async function analyzeBuilding(){
     updateSurfaceDisplay();
     updateMaterialDisplay();
     loadSiteData();
+    renderSurfaceZones();
 
     document.getElementById('matchInfo').textContent=
       x.dedans
