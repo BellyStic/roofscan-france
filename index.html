@@ -1902,6 +1902,7 @@ function calculateRealRoofArea(){
   const baseArea=surfaceForCalculations();
   const real=baseArea/Math.cos(deg*Math.PI/180);
   out.value=Math.round(real).toLocaleString('fr-FR')+' m²';
+  if(typeof renderSurfaceZones==='function')renderSurfaceZones();
   return real;
 }
 
@@ -1929,6 +1930,7 @@ function calculateFromPercent(){
     real?Math.round(real).toLocaleString('fr-FR')+' m²':'—';
 
   saveSiteData();
+  if(typeof renderSurfaceZones==='function')renderSurfaceZones();
 }
 
 function saveSiteData(){
