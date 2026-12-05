@@ -79,7 +79,7 @@
 <body>
 <header>
   <div class="brand">🏠 RoofScan France</div>
-  <small>Analyse d’un bâtiment par adresse · v18</small>
+  <small>Analyse d’un bâtiment par adresse · v19</small>
 </header>
 
 <main class="wrap">
@@ -2040,7 +2040,7 @@ function estimateRoofZoneArea(){
 
 function surfaceZoneAreaValue(row){
   const entered=Number(String(row.area??'').replace(',','.'));
-  if(Number.isFinite(entered)&&entered>0)return {area:entered,source:'Mesurée / saisie'};
+  if(Number.isFinite(entered)&&entered>0)return {area:entered,source:row.mapMeasurement?'Tracé sur carte (projection corrigée si pente renseignée)':'Mesurée / saisie'};
   if(row.surface==='roof'){
     const estimate=estimateRoofZoneArea();
     if(estimate)return {area:estimate,source:'Estimation automatique (emprise IGN + pente moyenne)'};
