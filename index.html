@@ -182,7 +182,7 @@
       </div>
       <div id="surfaceZones" class="zoneList"></div>
       <div id="surfaceZoneTotals" class="zoneTotals">Aucune zone renseignée.</div>
-      <div class="hint">Les surfaces saisies ici sont des surfaces de chantier par zone. Elles ne sont pas déduites automatiquement de l'emprise au sol IGN.</div>
+      <div class="hint">Pour une zone Toiture sans surface saisie, RoofScan propose une estimation à partir de l'emprise IGN et de la pente moyenne renseignée. Cette estimation ne remplace pas le métrage de chaque pan. Les façades / brisis nécessitent encore une mesure de hauteur et de longueur : aucune surface n'est inventée.</div>
     </div>
 
     <div class="workBox">
@@ -2017,6 +2017,25 @@ function saveSurfaceZones(rows){
   renderSurfaceZoneTotals(rows);
 }
 
+function estimateRoofZoneArea(){
+  if(!currentBuilding)return null;
+  const deg=parseFloat(String(document.getElementById('roofPitchDeg')?.value||'').replace(',','.'));
+  if(!Number.isFinite(deg)||deg<0||deg>=80)return null;
+  const projected=surfaceForCalculations();
+  if(!Number.isFinite(projected)||projected<=0)return null;
+  return projected/Math.cos(deg*Math.PI/180);
+}
+
+function surfaceZoneAreaValue(row){
+  const entered=Number(String(row.area??'').replace(',','.'));
+  if(Number.isFinite(entered)&&entered>0)return {area:entered,source:'Mesurée / saisie'};
+  if(row.surface==='roof'){
+    const estimate=estimateRoofZoneArea();
+    if(estimate)return {area:estimate,source:'Estimation automatique (emprise IGN + pente moyenne)'};
+  }
+  return {area:null,source:'Surface à déterminer'};
+}
+
 function renderSurfaceZoneTotals(rows){
   const out=document.getElementById('surfaceZoneTotals');
   if(!out)return;
@@ -2032,9 +2051,13 @@ function renderSurfaceZoneTotals(rows){
     totals[key]=(totals[key]||0)+area;
   });
   const entries=Object.entries(totals);
+  const roofEstimate=estimateRoofZoneArea();
   out.textContent=entries.length
     ?'Totaux saisis : '+entries.map(([k,v])=>k+' : '+v.toLocaleString('fr-FR',{maximumFractionDigits:2})+' m²').join(' · ')
     :'Zones créées, surfaces à renseigner.';
+  if(roofEstimate&&!rows.some(row=>row.surface==='roof'&&Number(row.area)>0)){
+    out.textContent+=' Estimation toiture disponible : '+roofEstimate.toLocaleString('fr-FR',{maximumFractionDigits:1})+' m² (emprise IGN corrigée par la pente moyenne).';
+  }
 }
 
 function renderSurfaceZones(){
@@ -2071,7 +2094,14 @@ function renderSurfaceZones(){
 
     const area=document.createElement('input');
     area.type='number';area.min='0';area.step='0.01';area.inputMode='decimal';
-    area.placeholder='m²';area.value=row.area??'';
+    area.placeholder='m²';
+    const estimate=surfaceZoneAreaValue(row);
+    area.value=row.area??(estimate.area?estimate.area.toFixed(1):'');
+    if(!row.area&&estimate.area){
+      area.readOnly=true;
+      area.title=estimate.source;
+      area.setAttribute('aria-label','Estimation automatique de surface toiture en mètres carrés');
+    }
 
     const remove=document.createElement('button');
     remove.type='button';remove.className='zoneDelete';remove.textContent='Supprimer';
@@ -2244,7 +2274,7 @@ function generateRoofReport(){
   line('Éléments présents :',elements.length?elements.join(', '):'Aucun élément renseigné');
   const surfaceZones=readSurfaceZones();
   line('Zones et matériaux :',surfaceZones.length
-    ?surfaceZones.map((z,i)=>(i+1)+'. '+(z.surface==='facade'?'Façade / brisis':z.surface==='roof'?'Toiture':'Autre surface')+' — '+(z.material||'À déterminer')+' — '+(Number(z.area)>0?Number(z.area).toLocaleString('fr-FR')+' m²':'surface non renseignée')).join(' ; ')
+    ?surfaceZones.map((z,i)=>{const a=surfaceZoneAreaValue(z);return (i+1)+'. '+(z.surface==='facade'?'Façade / brisis':z.surface==='roof'?'Toiture':'Autre surface')+' — '+(z.material||'À déterminer')+' — '+(a.area?a.area.toLocaleString('fr-FR',{maximumFractionDigits:1})+' m² ('+a.source+')':'surface non renseignée');}).join(' ; ')
     :'Aucune zone détaillée');
 
 
