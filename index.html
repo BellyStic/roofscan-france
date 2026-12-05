@@ -79,7 +79,7 @@
 <body>
 <header>
   <div class="brand">🏠 RoofScan France</div>
-  <small>Analyse d’un bâtiment par adresse · v20</small>
+  <small>Analyse d’un bâtiment par adresse · v21</small>
 </header>
 
 <main class="wrap">
@@ -93,7 +93,7 @@
 
   <section class="card">
     <div id="map"></div>
-    <div class="hint">🛰️ La photo aérienne IGN haute résolution (BD ORTHO HR) est affichée par défaut. Le contour bleu correspond uniquement au bâtiment retenu pour l’adresse recherchée.</div>
+    <div class="hint">🛰️ Vue HD IGN BD ORTHO affichée par défaut. En Île-de-France, la résolution nominale atteint 15 cm par pixel. Zoom maximal : 20 ; au-delà de la résolution native, aucun détail supplémentaire ne peut être inventé. Si une zone est absente en HD, choisis « Vue aérienne de secours » dans le sélecteur de couches. Le contour bleu correspond au bâtiment retenu.</div>
   </section>
 
   <section id="buildingCard" class="card hidden">
@@ -254,26 +254,31 @@
 </main>
 
 <footer>
-  Données bâtiment : IGN BD TOPO® + LiDAR HD. Adresse : BAN / Géoplateforme. Vue aérienne : IGN BD ORTHO haute résolution. RoofScan croise les données IGN et l’orthophoto pour assister l’analyse ; les matériaux et surfaces de chaque zone doivent être confirmés lorsque les images ne suffisent pas.
+  Données bâtiment : IGN BD TOPO® + LiDAR HD. Adresse : BAN / Géoplateforme. Vue aérienne : IGN BD ORTHO haute résolution, avec couche de secours et zoom adapté. RoofScan croise les données IGN et l’orthophoto pour assister l’analyse ; les matériaux et surfaces de chaque zone doivent être confirmés lorsque les images ne suffisent pas.
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
-const map=L.map('map').setView([48.8566,2.3522],16);
+const map=L.map('map',{maxZoom:20,zoomSnap:0.25,zoomDelta:0.5}).setView([48.8566,2.3522],16);
 
 const plan=L.tileLayer(
   'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-  {attribution:'© OpenStreetMap contributors',maxZoom:20}
+  {attribution:'© OpenStreetMap contributors',maxNativeZoom:19,maxZoom:20,keepBuffer:4,updateWhenIdle:true,updateWhenZooming:false}
 );
 
 const ortho=L.tileLayer(
   'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=HR.ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
-  {attribution:'© IGN',maxZoom:19}
+  {attribution:'© IGN — BD ORTHO haute résolution',maxNativeZoom:19,maxZoom:20,keepBuffer:4,updateWhenIdle:true,updateWhenZooming:false}
 ).addTo(map);
 
+const orthoFallback=L.tileLayer(
+  'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+  {attribution:'© IGN — Photographies aériennes',maxNativeZoom:19,maxZoom:20,keepBuffer:4,updateWhenIdle:true,updateWhenZooming:false}
+);
+
 L.control.layers(
-  {'Vue aérienne IGN haute résolution':ortho,'Plan':plan},
+  {'Vue aérienne HD — BD ORTHO':ortho,'Vue aérienne de secours':orthoFallback,'Plan':plan},
   null,
   {position:'topright',collapsed:true}
 ).addTo(map);
@@ -1298,10 +1303,22 @@ function loadImage(url){
   });
 }
 
-function ignTileUrl(z,x,y){
-  return 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0'+
-    '&LAYER=HR.ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg'+
-    '&TILEMATRIXSET=PM&TILEMATRIX='+z+'&TILEROW='+y+'&TILECOL='+x;
+function ignTileUrls(z,x,y){
+  const base='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0';
+  const suffix='&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+z+'&TILEROW='+y+'&TILECOL='+x;
+  return[
+    base+'&LAYER=HR.ORTHOIMAGERY.ORTHOPHOTOS'+suffix,
+    base+'&LAYER=ORTHOIMAGERY.ORTHOPHOTOS'+suffix
+  ];
+}
+
+async function loadIgnTileWithFallback(z,x,y){
+  let lastError=null;
+  for(const url of ignTileUrls(z,x,y)){
+    try{return await loadImage(url);}
+    catch(error){lastError=error;}
+  }
+  throw lastError||new Error('Tuile aérienne IGN indisponible');
 }
 
 async function buildRoofCanvas(feature){
@@ -1340,7 +1357,7 @@ async function buildRoofCanvas(feature){
   for(let ty=tileMinY;ty<=tileMaxY;ty++){
     for(let tx=tileMinX;tx<=tileMaxX;tx++){
       jobs.push(
-        loadImage(ignTileUrl(z,tx,ty))
+        loadIgnTileWithFallback(z,tx,ty)
           .then(img=>({img,tx,ty}))
       );
     }
