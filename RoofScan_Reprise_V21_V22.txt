@@ -1,0 +1,40 @@
+ROOFSCAN FRANCE — SAUVEGARDE DE REPRISE
+6 décembre 2026
+
+1. ÉTAT DU PROJET
+Version 21 : compilation réussie et publication le 5 décembre 2026, selon le propriétaire du projet.
+Dépôt existant à conserver : roofscan-france-main.zip.
+Aucune réinstallation ni refonte complète. Budget supplémentaire : 0 €.
+Le ZIP a été reçu et son contenu vérifié. Aucun code n'a été modifié.
+
+2. CONSTAT TECHNIQUE VÉRIFIÉ DANS LE ZIP
+Fichier principal : index.html. Autres fichiers : sw.js, manifest.webmanifest, icons/.
+Le moteur IGN utilise https://data.geopf.fr/wmts avec les couches HR.ORTHOIMAGERY.ORTHOPHOTOS et ORTHOIMAGERY.ORTHOPHOTOS.
+Les deux couches sont configurées avec maxNativeZoom:19 et maxZoom:20 (lignes 271 à 277).
+Le zoom 20 agrandit donc les tuiles du niveau 19 sans ajouter de détails réels.
+Le cache dans sw.js porte encore le nom roofscan-v17 : vérifier sa mise à jour lors de la prochaine publication.
+
+3. V22 — PRIORITÉ IMAGERIE
+- Vérifier les niveaux WMTS réellement disponibles, les résolutions natives, la couverture et les licences IGN.
+- Chercher à exploiter réellement les orthophotos à 15 cm/pixel en Île-de-France, là où elles sont disponibles.
+- Ne pas confondre résolution native et agrandissement numérique.
+- Conserver une solution nationale de repli lorsque la haute résolution est absente.
+- Comparer les mêmes toitures avant/après et tester les fonctionnalités existantes.
+- Mettre à jour le cache si nécessaire, sauvegarder et tester avant publication.
+Les images locales à 5–10 cm/pixel ne constituent pas une solution nationale garantie ; vérifier les droits et la couverture avant intégration.
+La disponibilité effective du service à 15 cm et des niveaux supérieurs reste à vérifier. Aucun gain de résolution n'est encore démontré.
+
+4. V23 — DÉTECTION DES MATÉRIAUX
+Après validation de la V22, améliorer la reconnaissance des tuiles terre cuite, tuiles béton, ardoise, zinc, bac acier, fibrociment et membranes d'étanchéité.
+Prévoir un indice de confiance et une catégorie « matériau indéterminé ». Une image aérienne ne suffit pas à confirmer la présence d'amiante.
+Privilégier les méthodes gratuites et open source, sans API payante. Vérifier les quotas, licences et éventuels frais avant toute décision.
+
+5. CONTINUER SANS CHATGPT PLUS
+L'abonnement Plus arrive à échéance dans environ trois jours, selon le propriétaire. Il est possible de poursuivre avec ChatGPT gratuit, sous réserve de ses limites d'utilisation et de fichiers.
+Conserver ce document, le ZIP original et les futures versions du code sur le téléphone ou l'ordinateur. Ne pas dépendre de la mémoire de ChatGPT.
+Dans une nouvelle conversation, joindre ce fichier et, si possible, le ZIP du dépôt. Ne pas partager de secrets ni de clés API privées.
+
+MESSAGE À COPIER POUR REPRENDRE
+« On reprend RoofScan France. La V21 a été publiée le 5 décembre 2026. Voici le document de reprise et mon dépôt existant. Ne recommence pas l'installation. Budget supplémentaire 0 €. Commence par vérifier les services IGN et améliorer le moteur d'imagerie pour exploiter la résolution native à 15 cm lorsqu'elle est disponible. Préserve les fonctions existantes et prépare la V22. Ensuite, on travaillera sur les matériaux pour la V23. Guide-moi étape par étape et indique ce qui a réellement été testé. »
+
+Prochaine action : vérifier les capacités du service IGN et préparer une modification ciblée de index.html, sans écraser la V21.
